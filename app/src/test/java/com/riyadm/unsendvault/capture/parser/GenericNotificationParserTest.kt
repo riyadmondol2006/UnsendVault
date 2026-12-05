@@ -94,6 +94,33 @@ class GenericNotificationParserTest {
     }
 
     @Test
+    fun selfNameThatIsTheFirstSender_isNotTrusted() {
+        // Some apps put the conversation's first sender into the MessagingStyle user.
+        val out = messages(
+            snapshot(
+                conversationTitle = "Weekend Trip",
+                isGroupConversation = true,
+                selfName = "Alex Rivera",
+                messages = listOf(msg("Alex Rivera", "Tickets booked", T0), msg("Sam Lee", "Nice", T0 + 1), msg(null, "Great", T0 + 2)),
+            ),
+        )
+        assertEquals(listOf("Alex Rivera", "Sam Lee", "You"), out.map { it.sender })
+    }
+
+    @Test
+    fun selfNameThatIsTheOneToOneTitle_isNotTrusted() {
+        val out = messages(
+            snapshot(
+                title = "Alex Rivera",
+                selfName = "Alex Rivera",
+                historicMessages = emptyList(),
+                messages = listOf(msg(null, "My earlier reply", T0), msg("Alex Rivera", "Lunch?", T0 + 1)),
+            ),
+        )
+        assertEquals(listOf("You", "Alex Rivera"), out.map { it.sender })
+    }
+
+    @Test
     fun repeatedHistoryIsDeduplicated() {
         val history = listOf(msg("Alex Rivera", "One", T0), msg("Alex Rivera", "Two", T0 + 1))
         val out = messages(
