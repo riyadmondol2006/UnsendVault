@@ -169,20 +169,3 @@ class SimpleAdapter(
         return extraNoise.any { it.matches(c) }
     }
 }
-
-/**
- * Viber puts the conversation's first sender into the MessagingStyle user (`android.selfDisplayName` /
- * `android.messagingUser`) instead of the device owner, while every message carries its own sender name. Comparing
- * senders with that name stored the other person's messages as the user's own ("You") in 1-to-1 chats, and the first
- * sender's messages in groups. So the self name is ignored for Viber; a message without a sender is still the user's
- * own (the MessagingStyle rule).
- */
-class ViberAdapter(placeholders: CapturePlaceholders) :
-    BaseAdapter(placeholders, ID, setOf(KnownApps.VIBER), dedicatedMessenger = true) {
-
-    override fun parse(s: NotificationSnapshot): ParseOutcome? = parseNotification(s.copy(selfName = null))
-
-    companion object {
-        const val ID = "viber"
-    }
-}

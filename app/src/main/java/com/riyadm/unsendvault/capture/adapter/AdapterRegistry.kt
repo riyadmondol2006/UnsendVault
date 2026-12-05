@@ -55,7 +55,7 @@ class AdapterRegistry(adapters: List<AppAdapter>, val generic: AppAdapter) {
                 SmsAdapter(p, SmsAdapter.GOOGLE_MESSAGES_ID, setOf(KnownApps.GOOGLE_MESSAGES)),
                 SmsAdapter(p, SmsAdapter.SAMSUNG_MESSAGES_ID, setOf(KnownApps.SAMSUNG_MESSAGES)),
                 SimpleAdapter(p, "discord", setOf(KnownApps.DISCORD), dedicatedMessenger = false),
-                ViberAdapter(p),
+                SimpleAdapter(p, "viber", setOf(KnownApps.VIBER), dedicatedMessenger = true),
                 SimpleAdapter(p, "line", setOf(KnownApps.LINE), dedicatedMessenger = true),
                 SimpleAdapter(
                     p, "snapchat", setOf(KnownApps.SNAPCHAT), dedicatedMessenger = false,
