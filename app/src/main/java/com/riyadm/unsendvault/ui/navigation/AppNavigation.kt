@@ -1,9 +1,12 @@
 package com.riyadm.unsendvault.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +32,7 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -123,6 +127,7 @@ private fun MainScaffold(widthSizeClass: WindowWidthSizeClass, onLockNow: () -> 
     val destination = entry?.destination
     val useRail = widthSizeClass != WindowWidthSizeClass.Compact
     val showBottomBar = !useRail && TopLevel.entries.any { it.matches(destination) }
+    val reducedMotion = rememberReducedMotion()
     val base = defaultScreenInsets
     val screenInsets: WindowInsets = when {
         useRail -> base.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
@@ -171,7 +176,13 @@ private fun MainScaffold(widthSizeClass: WindowWidthSizeClass, onLockNow: () -> 
                     AppNavHost(navController, isWide = useRail, onLockNow = onLockNow)
                 }
             }
-            if (showBottomBar) {
+            // Animated like the NavHost's own fade, so the bar does not pop in at full size on the first frame of a
+            // back transition (and pop out when opening a chat) while the screens are still cross-fading.
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = if (reducedMotion) EnterTransition.None else expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = if (reducedMotion) ExitTransition.None else shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
                 NavigationBar {
                     TopLevel.entries.forEach { item ->
                         val selected = item.matches(destination)
