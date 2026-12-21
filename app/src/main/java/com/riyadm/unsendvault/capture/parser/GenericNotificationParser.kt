@@ -76,6 +76,29 @@ open class GenericNotificationParser(protected val placeholders: CapturePlacehol
 
     // --- MessagingStyle -----------------------------------------------------------------------------------------------
 
+    /**
+     * True when the MessagingStyle user name ([NotificationSnapshot.selfName]) evidently names someone else, so senders
+     * must not be compared with it. Some apps fill it with the conversation's first sender instead of the device owner
+     * (seen in Viber: `android.selfDisplayName` = the contact in 1-to-1 chats, the first sender in groups), which
+     * stored other people's messages as the user's own. It is not trusted when it is:
+     * - the sender of the first named message: a notification is posted for incoming messages, so the conversation it
+     *   shows does not open with the user's own message under the user's own name;
+     * - the title of a 1-to-1 notification, i.e. the other person.
+     * Distrusting it can at worst show the user's own message under their own name instead of the self label; trusting
+     * a wrong one attributes someone else's message to the user.
+     */
+    private fun isUnreliableSelfName(
+        selfName: String,
+        s: NotificationSnapshot,
+        merged: List<SnapshotMessage>,
+        titleInfo: TitleInfo,
+    ): Boolean {
+        val firstSender = merged.firstNotNullOfOrNull { TextRules.cleanName(it.sender) }
+        if (firstSender != null && firstSender.equals(selfName, ignoreCase = true)) return true
+        val oneToOneTitle = titleInfo.sender.takeUnless { s.isGroupConversation || titleInfo.isGroup }
+        return oneToOneTitle != null && TextRules.cleanName(oneToOneTitle).equals(selfName, ignoreCase = true)
+    }
+
     private fun mergeMessages(s: NotificationSnapshot): List<SnapshotMessage> {
         if (s.historicMessages.isEmpty()) return s.messages
         val present = s.messages.mapTo(HashSet()) { (TextRules.cleanName(it.sender)) to it.timestamp }
@@ -85,7 +108,7 @@ open class GenericNotificationParser(protected val placeholders: CapturePlacehol
 
     private fun parseMessaging(s: NotificationSnapshot, merged: List<SnapshotMessage>, redacted: Boolean): ParseOutcome {
         val titleInfo = parseTitle(s)
-        val selfName = TextRules.cleanName(s.selfName)
+        val selfName = TextRules.cleanName(s.selfName)?.takeUnless { isUnreliableSelfName(it, s, merged, titleInfo) }
         fun isSelf(name: String?) = name == null || (selfName != null && name.equals(selfName, ignoreCase = true))
 
         val otherSenders = merged.mapNotNull { m -> TextRules.cleanName(m.sender)?.takeUnless { isSelf(it) } }.distinct()
