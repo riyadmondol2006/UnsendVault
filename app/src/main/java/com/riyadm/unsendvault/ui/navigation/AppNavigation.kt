@@ -1,19 +1,18 @@
 package com.riyadm.unsendvault.ui.navigation
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -24,6 +23,7 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -32,8 +32,15 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -126,14 +133,26 @@ private fun MainScaffold(widthSizeClass: WindowWidthSizeClass, onLockNow: () -> 
     val entry by navController.currentBackStackEntryAsState()
     val destination = entry?.destination
     val useRail = widthSizeClass != WindowWidthSizeClass.Compact
-    val showBottomBar = !useRail && TopLevel.entries.any { it.matches(destination) }
-    val reducedMotion = rememberReducedMotion()
-    val base = defaultScreenInsets
-    val screenInsets: WindowInsets = when {
-        useRail -> base.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
-        showBottomBar -> base.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-        else -> base
+    // The bar lies under the NavHost and is shown while a top-level screen is visible at all, including while it is
+    // still fading in or out. So it never animates on its own: going back, the closing screen fades away over it; opening
+    // a screen, the new one fades in over it and the bar is removed once it is fully covered.
+    val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
+    // The top-level screen under the bar (also while a chat is opening over it, so its item stays selected).
+    val barDestination = visibleEntries.lastOrNull { e -> TopLevel.entries.any { it.matches(e.destination) } }?.destination
+    val showBottomBar = !useRail && barDestination != null
+    var barHeightPx by remember { mutableIntStateOf(0) }
+    val barHeight: Dp = if (barHeightPx > 0) {
+        with(LocalDensity.current) { barHeightPx.toDp() }
+    } else {
+        NAVIGATION_BAR_HEIGHT + NavigationBarDefaults.windowInsets.asPaddingValues().calculateBottomPadding()
     }
+    val base = defaultScreenInsets
+    val screenInsets: WindowInsets =
+        if (useRail) base.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End) else base
+    // Top-level screens end above the bar (so they never cover it) and leave the bottom inset to the bar.
+    val topLevelInsets: WindowInsets =
+        if (useRail) screenInsets else base.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    val topLevelBottomPadding = if (useRail) 0.dp else barHeight
     val context = LocalContext.current
     val pendingLink by DeepLinks.requests.collectAsStateWithLifecycle()
     LaunchedEffect(pendingLink) {
@@ -172,30 +191,45 @@ private fun MainScaffold(widthSizeClass: WindowWidthSizeClass, onLockNow: () -> 
                 modifier = Modifier.windowInsetsPadding(screenInsets.only(WindowInsetsSides.Top)),
             )
             Box(Modifier.weight(1f)) {
-                CompositionLocalProvider(LocalScreenInsets provides screenInsets) {
-                    AppNavHost(navController, isWide = useRail, onLockNow = onLockNow)
-                }
-            }
-            // Animated like the NavHost's own fade, so the bar does not pop in at full size on the first frame of a
-            // back transition (and pop out when opening a chat) while the screens are still cross-fading.
-            AnimatedVisibility(
-                visible = showBottomBar,
-                enter = if (reducedMotion) EnterTransition.None else expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = if (reducedMotion) ExitTransition.None else shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-            ) {
-                NavigationBar {
-                    TopLevel.entries.forEach { item ->
-                        val selected = item.matches(destination)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navController.navigateTopLevel(item) },
-                            icon = { Icon(if (selected) item.selectedIcon else item.icon, contentDescription = null) },
-                            label = { Text(stringResource(item.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
+                if (showBottomBar) {
+                    NavigationBar(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .onSizeChanged { barHeightPx = it.height },
+                    ) {
+                        TopLevel.entries.forEach { item ->
+                            val selected = item.matches(barDestination)
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navController.navigateTopLevel(item) },
+                                icon = { Icon(if (selected) item.selectedIcon else item.icon, contentDescription = null) },
+                                label = { Text(stringResource(item.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
                     }
+                }
+                CompositionLocalProvider(LocalScreenInsets provides screenInsets) {
+                    AppNavHost(
+                        navController,
+                        isWide = useRail,
+                        onLockNow = onLockNow,
+                        topLevelInsets = topLevelInsets,
+                        topLevelBottomPadding = topLevelBottomPadding,
+                    )
                 }
             }
         }
+    }
+}
+
+/** Material 3 navigation bar height without the system navigation bar; used until the bar has been measured. */
+private val NAVIGATION_BAR_HEIGHT = 80.dp
+
+/** A top-level screen: ends above the bottom bar and uses [insets] instead of the detail screens' ones. */
+@Composable
+private fun TopLevelScreen(insets: WindowInsets, bottomPadding: Dp, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(bottom = bottomPadding)) {
+        CompositionLocalProvider(LocalScreenInsets provides insets, content = content)
     }
 }
 
@@ -231,7 +265,13 @@ private fun settingsViewModelFactory(c: AppContainer) = SettingsViewModel(
 )
 
 @Composable
-private fun AppNavHost(navController: NavHostController, isWide: Boolean, onLockNow: () -> Unit) {
+private fun AppNavHost(
+    navController: NavHostController,
+    isWide: Boolean,
+    onLockNow: () -> Unit,
+    topLevelInsets: WindowInsets,
+    topLevelBottomPadding: Dp,
+) {
     val reducedMotion = rememberReducedMotion()
     val container = LocalContext.current.appContainer
     val noInsets = WindowInsets(0, 0, 0, 0)
@@ -242,44 +282,52 @@ private fun AppNavHost(navController: NavHostController, isWide: Boolean, onLock
         exitTransition = { if (reducedMotion) ExitTransition.None else fadeOut() },
     ) {
         composable<HomeDest> {
-            HomeRoute(
-                viewModel = containerViewModel { HomeViewModel(it.vaultRepository, it.settingsRepository, it.listenerStatus) },
-                isWide = isWide,
-                onOpenMessage = { navController.navigate(MessageDest(it)) },
-                onOpenConversation = { navController.navigate(ConversationDest(it)) },
-                onOpenReliabilityHelp = { navController.navigate(ReliabilityDest) },
-                onLockNow = onLockNow,
-                conversationPane = { id, onClose ->
-                    CompositionLocalProvider(LocalScreenInsets provides noInsets) {
-                        ConversationRoute(
-                            viewModel = containerViewModel(key = "conversation-$id") { conversationViewModel(id, it) },
-                            onBack = null,
-                            onClosed = onClose,
-                            onOpenMessage = { navController.navigate(MessageDest(it)) },
-                            onVisibleChanged = { visible -> container.onConversationVisible(id, visible) },
-                            appDirectory = container.appDirectory,
-                        )
-                    }
-                },
-            )
+            TopLevelScreen(topLevelInsets, topLevelBottomPadding) {
+                HomeRoute(
+                    viewModel = containerViewModel { HomeViewModel(it.vaultRepository, it.settingsRepository, it.listenerStatus) },
+                    isWide = isWide,
+                    onOpenMessage = { navController.navigate(MessageDest(it)) },
+                    onOpenConversation = { navController.navigate(ConversationDest(it)) },
+                    onOpenReliabilityHelp = { navController.navigate(ReliabilityDest) },
+                    onLockNow = onLockNow,
+                    conversationPane = { id, onClose ->
+                        CompositionLocalProvider(LocalScreenInsets provides noInsets) {
+                            ConversationRoute(
+                                viewModel = containerViewModel(key = "conversation-$id") { conversationViewModel(id, it) },
+                                onBack = null,
+                                onClosed = onClose,
+                                onOpenMessage = { navController.navigate(MessageDest(it)) },
+                                onVisibleChanged = { visible -> container.onConversationVisible(id, visible) },
+                                appDirectory = container.appDirectory,
+                            )
+                        }
+                    },
+                )
+            }
         }
         composable<SearchDest> {
-            SearchRoute(containerViewModel { SearchViewModel(it.vaultRepository) }) { navController.navigate(MessageDest(it)) }
+            TopLevelScreen(topLevelInsets, topLevelBottomPadding) {
+                SearchRoute(containerViewModel { SearchViewModel(it.vaultRepository) }) { navController.navigate(MessageDest(it)) }
+            }
         }
         composable<FavoritesDest> {
-            FavoritesRoute(containerViewModel { FavoritesViewModel(it.vaultRepository) }) { navController.navigate(MessageDest(it)) }
+            TopLevelScreen(topLevelInsets, topLevelBottomPadding) {
+                FavoritesRoute(containerViewModel { FavoritesViewModel(it.vaultRepository) }) { navController.navigate(MessageDest(it)) }
+            }
         }
         composable<SettingsDest> {
-            SettingsRoute(
-                viewModel = containerViewModel { settingsViewModelFactory(it) },
-                backupViewModel = containerViewModel { BackupViewModel(it.backupManager, it.settingsRepository) },
-                accessSettingsIntent = { container.listenerStatus.accessSettingsIntent() },
-                onOpenExclusions = { navController.navigate(ExclusionsDest) },
-                onOpenSelectedApps = { navController.navigate(SelectedAppsDest) },
-                onOpenReliability = { navController.navigate(ReliabilityDest) },
-                onOpenAbout = { navController.navigate(AboutDest) },
-                showDeveloperOptions = BuildConfig.DEBUG,
-            )
+            TopLevelScreen(topLevelInsets, topLevelBottomPadding) {
+                SettingsRoute(
+                    viewModel = containerViewModel { settingsViewModelFactory(it) },
+                    backupViewModel = containerViewModel { BackupViewModel(it.backupManager, it.settingsRepository) },
+                    accessSettingsIntent = { container.listenerStatus.accessSettingsIntent() },
+                    onOpenExclusions = { navController.navigate(ExclusionsDest) },
+                    onOpenSelectedApps = { navController.navigate(SelectedAppsDest) },
+                    onOpenReliability = { navController.navigate(ReliabilityDest) },
+                    onOpenAbout = { navController.navigate(AboutDest) },
+                    showDeveloperOptions = BuildConfig.DEBUG,
+                )
+            }
         }
         composable<ConversationDest> { backStackEntry ->
             val back = rememberBack(navController)
