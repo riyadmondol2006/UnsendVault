@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -59,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -269,6 +272,13 @@ fun ConversationScreen(
     var menuOpen by remember { mutableStateOf(false) }
     val insets = LocalScreenInsets.current
     BackHandler(enabled = state.selecting, onBack = onClearSelection)
+    val listState = rememberLazyListState()
+    val newestKey = state.timeline.firstOrNull()?.key
+    val newestFollower = remember { NewestFollower() }
+    val scrollToNewest = newestFollower.onNewest(newestKey, listState)
+    LaunchedEffect(newestKey) {
+        if (scrollToNewest) listState.scrollToItem(0)
+    }
 
     val title = state.conversation?.title ?: ""
     AppScaffold(
@@ -339,6 +349,7 @@ fun ConversationScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag(ConversationTestTags.LIST),
+                state = listState,
                 reverseLayout = true,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -406,6 +417,26 @@ fun ConversationScreen(
             },
             onDismiss = { confirmDeleteConversation = false },
         )
+    }
+}
+
+/**
+ * Keeps the newest message in view. The list keeps its position by item key, so a message added below the one at the
+ * bottom (a new message, or one saved just as the chat opens, e.g. from a notification) would be placed under the
+ * visible area and need scrolling. When the newest item changes while the list is at the bottom (also before anything
+ * was shown), [onNewest] returns true and the screen scrolls to it; when the user had scrolled up to read, the list
+ * stays where it is.
+ */
+private class NewestFollower {
+    private var lastKey: String? = null
+
+    fun onNewest(key: String?, listState: LazyListState): Boolean {
+        if (key == lastKey) return false
+        // Read before the list is measured with the new items, i.e. where the user was until now. Not observed, so
+        // scrolling does not recompose the screen.
+        val follow = Snapshot.withoutReadObservation { listState.firstVisibleItemIndex == 0 }
+        lastKey = key
+        return follow && key != null
     }
 }
 
