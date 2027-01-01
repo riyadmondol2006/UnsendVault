@@ -46,6 +46,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -284,6 +287,7 @@ private fun ConversationList(
                 conversation = conversation,
                 timeLabel = formatter.short(conversation.lastMessageAt),
                 selected = isWide && state.selectedConversationId == conversation.id,
+                unread = conversation.id in state.unreadConversationIds,
                 onClick = { onOpen(conversation.id) },
             )
         }
@@ -291,13 +295,32 @@ private fun ConversationList(
 }
 
 @Composable
-fun ConversationRow(conversation: Conversation, timeLabel: String, selected: Boolean, onClick: () -> Unit) {
+fun ConversationRow(
+    conversation: Conversation,
+    timeLabel: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    /** Has messages newer than the last time the chat was opened: title, preview and time in bold. */
+    unread: Boolean = false,
+) {
+    val weight = if (unread) FontWeight.Bold else null
+    val unreadLabel = stringResource(R.string.cd_unread_conversation)
     ListItem(
-        headlineContent = { Text(conversation.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = {
+            Text(conversation.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = weight)
+        },
         overlineContent = { Text(conversation.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Column {
-                conversation.lastMessagePreview?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                conversation.lastMessagePreview?.let {
+                    Text(
+                        it,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = weight,
+                        color = if (unread) MaterialTheme.colorScheme.onSurface else Color.Unspecified,
+                    )
+                }
                 Text(
                     pluralStringResource(R.plurals.stats_messages, conversation.messageCount, conversation.messageCount),
                     style = MaterialTheme.typography.labelMedium,
@@ -317,11 +340,20 @@ fun ConversationRow(conversation: Conversation, timeLabel: String, selected: Boo
                 }
             }
         },
-        trailingContent = { Text(timeLabel, style = MaterialTheme.typography.labelMedium) },
+        trailingContent = {
+            Text(
+                timeLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = weight,
+                color = if (unread) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            )
+        },
         colors = ListItemDefaults.colors(
             containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         ),
-        modifier = Modifier.selectable(selected = selected, role = Role.Button, onClick = onClick),
+        modifier = Modifier
+            .selectable(selected = selected, role = Role.Button, onClick = onClick)
+            .then(if (unread) Modifier.semantics { stateDescription = unreadLabel } else Modifier),
     )
 }
 

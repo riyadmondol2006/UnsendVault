@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.riyadm.unsendvault.data.repo.vaultHealth
 import com.riyadm.unsendvault.ui.common.appDetailsIntent
 import com.riyadm.unsendvault.ui.common.startFirstAvailable
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable data object HomeDest
@@ -215,8 +216,12 @@ private fun conversationViewModel(id: Long, c: AppContainer) =
         phoneMedia = com.riyadm.unsendvault.ui.media.PhoneMediaFinder(c.context),
     )
 
-/** Saved-message notifications: clear the chat's notification while it is open, and don't post new ones for it. */
+/**
+ * The chat is read when it is shown and again when it is left (messages that came in while it was open).
+ * Saved-message notifications: clear the chat's notification while it is open, and don't post new ones for it.
+ */
 private fun AppContainer.onConversationVisible(id: Long, visible: Boolean) {
+    appScope.launch { runCatching { readStore.markRead(id) } }
     if (!settingsRepository.current.savedMessageNotifications) return
     if (visible) savedMessageNotifier.onConversationVisible(id) else savedMessageNotifier.onConversationHidden(id)
 }
@@ -243,7 +248,7 @@ private fun AppNavHost(navController: NavHostController, isWide: Boolean, onLock
     ) {
         composable<HomeDest> {
             HomeRoute(
-                viewModel = containerViewModel { HomeViewModel(it.vaultRepository, it.settingsRepository, it.listenerStatus) },
+                viewModel = containerViewModel { HomeViewModel(it.vaultRepository, it.settingsRepository, it.listenerStatus, it.readStore) },
                 isWide = isWide,
                 onOpenMessage = { navController.navigate(MessageDest(it)) },
                 onOpenConversation = { navController.navigate(ConversationDest(it)) },

@@ -38,6 +38,7 @@
     <string name="cd_back">Navigate back</string>
     <string name="cd_favorite">Favorite</string>
     <string name="cd_group_conversation">Group conversation</string>
+    <string name="cd_unread_conversation">New messages</string>
     <string name="cd_more_options">More options</string>
 
     <!-- Badges and content kinds -->

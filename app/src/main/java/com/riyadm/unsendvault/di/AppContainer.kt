@@ -14,6 +14,9 @@ import com.riyadm.unsendvault.data.RetentionScheduler
 import com.riyadm.unsendvault.data.SettingsRepository
 import com.riyadm.unsendvault.data.VaultRepository
 import com.riyadm.unsendvault.data.WidgetRefresher
+import com.riyadm.unsendvault.data.read.ConversationReadStore
+import com.riyadm.unsendvault.data.read.DataStoreConversationReadStore
+import com.riyadm.unsendvault.data.read.conversationReadDataStore
 import com.riyadm.unsendvault.notify.SavedMessageNotifier
 import com.riyadm.unsendvault.notify.SavedNotificationPolicy
 import com.riyadm.unsendvault.reply.NotificationReplyGateway
@@ -59,6 +62,9 @@ class AppContainer(context: Context) {
     /** App labels, icons and launching across the user's profiles (work profile, cloned apps). */
     val appDirectory: AppDirectory by lazy { AppDirectory(this.context) }
     val widgetRefresher: WidgetRefresher by lazy { WidgetModule.createRefresher(this.context) }
+
+    /** When each chat was last opened, for unread chats in the list. UI only. */
+    val readStore: ConversationReadStore by lazy { DataStoreConversationReadStore(this.context.conversationReadDataStore) }
 
     /** Opt-in "messages saved" notifications. Built on the first ingest that actually stores something. */
     val savedMessageNotifier: SavedMessageNotifier by lazy {

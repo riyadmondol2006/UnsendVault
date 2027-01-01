@@ -44,6 +44,7 @@ internal fun ConversationEntity.toDomain(cipher: FieldCipher): Conversation {
         lastMessageAt = lastMessageAt,
         messageCount = messageCount,
         lastMessagePreview = cipher.decryptNullable(lastMessagePreview, Field.CONVERSATION_PREVIEW, owner),
+        createdAt = createdAt,
     )
 }
 

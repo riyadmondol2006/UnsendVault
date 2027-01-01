@@ -65,6 +65,8 @@ data class Conversation(
     val lastMessageAt: Long,
     val messageCount: Int,
     val lastMessagePreview: String?,
+    /** When the conversation was first archived. */
+    val createdAt: Long = 0,
 )
 
 /** One archived message as shown in lists. */

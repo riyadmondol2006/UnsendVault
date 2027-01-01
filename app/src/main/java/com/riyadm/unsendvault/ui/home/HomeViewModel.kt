@@ -12,11 +12,15 @@ import com.riyadm.unsendvault.core.model.StartTab
 import com.riyadm.unsendvault.core.model.VaultStats
 import com.riyadm.unsendvault.data.SettingsRepository
 import com.riyadm.unsendvault.data.VaultRepository
+import com.riyadm.unsendvault.data.read.ConversationReadStore
+import com.riyadm.unsendvault.data.read.ReadMarks
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -52,12 +56,16 @@ data class HomeUiState(
     val stats: VaultStats? = null,
     val appLockEnabled: Boolean = false,
     val selectedConversationId: Long? = null,
+    /** Chats with messages newer than the last time they were opened. */
+    val unreadConversationIds: Set<Long> = emptySet(),
 )
 
 class HomeViewModel(
     private val vault: VaultRepository,
     private val settings: SettingsRepository,
     private val listenerStatus: ListenerStatus,
+    /** Null (tests, previews): no chat is shown as unread. */
+    private val readStore: ConversationReadStore? = null,
 ) : ViewModel() {
     /** Null until the user picks a tab: the saved start tab applies (each new launch gets a new ViewModel). */
     private val tab = MutableStateFlow<HomeTab?>(null)
@@ -73,6 +81,7 @@ class HomeViewModel(
     }
     private val recent = packageFilter.flatMapLatest { vault.observeMessages(MessageQuery(packages = it, limit = RECENT_LIMIT)) }
     private val conversations = packageFilter.flatMapLatest { vault.observeConversations(it) }
+    private val readMarks: Flow<ReadMarks> = readStore?.marks ?: flowOf(ReadMarks.NONE)
 
     private val status = combine(accessGranted, listenerStatus.connected, settings.settings) { access, connected, s ->
         captureStatusOf(access, s.captureEnabled, connected) to s.appLockEnabled
@@ -83,8 +92,8 @@ class HomeViewModel(
     private val ui = combine(effectiveTab, packageFilter, selectedConversation) { t, f, c -> Triple(t, f, c) }
 
     val state: StateFlow<HomeUiState> = combine(
-        ui, status, apps, combine(recent, conversations) { r, c -> r to c }, vault.observeStats(),
-    ) { (t, filter, selectedConv), (capture, lock), appList, (messages, convs), stats ->
+        ui, status, apps, combine(recent, conversations, readMarks) { r, c, m -> Triple(r, c, m) }, vault.observeStats(),
+    ) { (t, filter, selectedConv), (capture, lock), appList, (messages, convs, marks), stats ->
         val known = appList.mapTo(HashSet()) { it.packageName }
         HomeUiState(
             loading = false,
@@ -97,6 +106,7 @@ class HomeViewModel(
             stats = stats,
             appLockEnabled = lock,
             selectedConversationId = selectedConv?.takeIf { id -> convs.any { it.id == id } },
+            unreadConversationIds = marks.unreadIds(convs),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(tab = settings.current.startTab.toHomeTab()))
 
