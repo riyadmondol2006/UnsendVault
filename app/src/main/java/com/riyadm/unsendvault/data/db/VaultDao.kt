@@ -19,6 +19,10 @@ interface VaultDao {
     @Query("SELECT * FROM conversations WHERE package_name = :packageName AND conversation_index = :conversationIndex LIMIT 1")
     suspend fun findConversation(packageName: String, conversationIndex: String): ConversationEntity?
 
+    /** Every conversation of one app (name-key fallback at ingest). */
+    @Query("SELECT * FROM conversations WHERE package_name = :packageName")
+    suspend fun conversationsOf(packageName: String): List<ConversationEntity>
+
     @Insert
     suspend fun insertConversation(entity: ConversationEntity): Long
 

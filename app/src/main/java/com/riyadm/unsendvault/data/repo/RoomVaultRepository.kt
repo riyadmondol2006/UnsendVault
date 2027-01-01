@@ -8,6 +8,7 @@ import com.riyadm.unsendvault.capture.DeletionMarker
 import com.riyadm.unsendvault.capture.IngestResult
 import com.riyadm.unsendvault.capture.ParsedNotification
 import com.riyadm.unsendvault.capture.RemovalEvent
+import com.riyadm.unsendvault.capture.parser.ConversationKeys
 import com.riyadm.unsendvault.core.model.AppSummary
 import com.riyadm.unsendvault.core.model.ArchivedMessage
 import com.riyadm.unsendvault.core.model.ContentKind
@@ -151,25 +152,26 @@ class RoomVaultRepository(
         val cipher = db.cipher
         return db.withTransaction {
             val dao = db.dao()
+            val resolved = resolveNameKeys(dao, cipher, parsed)
             val counter = Counter()
             val touched = mutableSetOf<Long>()
             val saved = ArrayList<IngestResult.SavedRef>()
             val mediaCandidates = ArrayList<IngestResult.MediaRef>()
             val markedIn = HashSet<Long>()
-            val notificationIndex = cipher.blindIndex(parsed.notificationKey, IndexDomain.NOTIFICATION)
+            val notificationIndex = cipher.blindIndex(resolved.notificationKey, IndexDomain.NOTIFICATION)
             val conversations = ConversationCache(dao, cipher)
 
             // Text of every marker in this notification, per conversation: a captured "message" carrying exactly the
             // marker text is the marker itself and must never be archived as / written over a message.
-            val markerTexts = parsed.deletionMarkers
+            val markerTexts = resolved.deletionMarkers
                 .groupBy({ it.packageName to it.conversationKey }, { TextNormalizer.normalize(it.markerText) })
 
-            val batch = BatchContext(parsed.messages, cipher)
-            for (c in parsed.messages) {
+            val batch = BatchContext(resolved.messages, cipher)
+            for (c in resolved.messages) {
                 val normalized = TextNormalizer.normalize(c.text)
                 if (normalized.isEmpty()) continue
                 if (markerTexts[c.packageName to c.conversationKey]?.contains(normalized) == true) continue
-                val conversation = conversations.upsert(c, parsed.appLabel, capturedAt)
+                val conversation = conversations.upsert(c, resolved.appLabel, capturedAt)
                 val outcome = ingestMessage(dao, cipher, conversation.id, c, normalized, notificationIndex, capturedAt, batch)
                 val uri = c.mediaUri
                 val mime = c.mediaMimeType
@@ -187,7 +189,7 @@ class RoomVaultRepository(
                     Outcome.UNCHANGED -> counter.unchanged++
                 }
             }
-            for (marker in parsed.deletionMarkers) {
+            for (marker in resolved.deletionMarkers) {
                 val conversation = conversations.find(marker.packageName, marker.conversationKey) ?: continue
                 if (applyMarker(dao, cipher, conversation.id, marker, capturedAt)) {
                     counter.marked++
@@ -197,6 +199,41 @@ class RoomVaultRepository(
             if (touched.isNotEmpty()) recomputeAggregates(dao, cipher, touched.toList())
             IngestResult(counter.inserted, counter.updated, counter.unchanged, counter.marked, saved, markedIn, mediaCandidates)
         }
+    }
+
+    /**
+     * A notification without a shortcut id gets a name-based conversation key (its title). Some apps post extra
+     * notifications for a chat that otherwise has a shortcut id, without one (e.g. a group's reaction notification:
+     * title = group name, no shortcut, not marked as a group), which would otherwise become a separate conversation.
+     * When exactly one shortcut-keyed conversation of the same app has that title, the messages and markers go there,
+     * with its title and group flag. With none, or several (two chats with the same name), nothing changes.
+     */
+    private suspend fun resolveNameKeys(dao: VaultDao, cipher: FieldCipher, parsed: ParsedNotification): ParsedNotification {
+        val nameKeys = (parsed.messages.map { it.packageName to it.conversationKey } +
+            parsed.deletionMarkers.map { it.packageName to it.conversationKey })
+            .filterTo(HashSet()) { it.second.startsWith(ConversationKeys.NAME_PREFIX) }
+        if (nameKeys.isEmpty()) return parsed
+        val targets = HashMap<Pair<String, String>, Triple<String, String, Boolean>>()
+        for ((packageName, nameKey) in nameKeys) {
+            val matches = dao.conversationsOf(packageName).mapNotNull { entity ->
+                val owner = entity.binding()
+                val key = cipher.decrypt(entity.conversationKey, Field.CONVERSATION_KEY, owner)
+                if (!key.startsWith(ConversationKeys.SHORTCUT_PREFIX)) return@mapNotNull null
+                val title = cipher.decrypt(entity.title, Field.CONVERSATION_TITLE, owner)
+                if (ConversationKeys.of(null, title) == nameKey) Triple(key, title, entity.isGroup) else null
+            }
+            matches.singleOrNull()?.let { targets[packageName to nameKey] = it }
+        }
+        if (targets.isEmpty()) return parsed
+        return parsed.copy(
+            messages = parsed.messages.map { c ->
+                targets[c.packageName to c.conversationKey]
+                    ?.let { (key, title, group) -> c.copy(conversationKey = key, conversationTitle = title, isGroup = group) } ?: c
+            },
+            deletionMarkers = parsed.deletionMarkers.map { m ->
+                targets[m.packageName to m.conversationKey]?.let { m.copy(conversationKey = it.first) } ?: m
+            },
+        )
     }
 
     private class Counter {
