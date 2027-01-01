@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -281,22 +282,29 @@ private fun AppNavHost(navController: NavHostController, isWide: Boolean, onLock
                 showDeveloperOptions = BuildConfig.DEBUG,
             )
         }
+        // A notification or widget tap navigates with launchSingleTop, which reuses the entry on top (and its
+        // ViewModelStore and saved state) when it is the same destination with another id. Keying the ViewModel and
+        // the screen by id makes such a tap show the requested chat/message instead of the one that was open.
         composable<ConversationDest> { backStackEntry ->
             val back = rememberBack(navController)
             val id = backStackEntry.toRoute<ConversationDest>().id
-            ConversationRoute(
-                viewModel = containerViewModel { conversationViewModel(id, it) },
-                onBack = { back() },
-                onClosed = { back() },
-                onOpenMessage = { navController.navigate(MessageDest(it)) },
-                onVisibleChanged = { visible -> container.onConversationVisible(id, visible) },
-                appDirectory = container.appDirectory,
-            )
+            key(id) {
+                ConversationRoute(
+                    viewModel = containerViewModel(key = "conversation-$id") { conversationViewModel(id, it) },
+                    onBack = { back() },
+                    onClosed = { back() },
+                    onOpenMessage = { navController.navigate(MessageDest(it)) },
+                    onVisibleChanged = { visible -> container.onConversationVisible(id, visible) },
+                    appDirectory = container.appDirectory,
+                )
+            }
         }
         composable<MessageDest> { backStackEntry ->
             val back = rememberBack(navController)
             val id = backStackEntry.toRoute<MessageDest>().id
-            MessageDetailRoute(containerViewModel { MessageDetailViewModel(id, it.vaultRepository) }) { back() }
+            key(id) {
+                MessageDetailRoute(containerViewModel(key = "message-$id") { MessageDetailViewModel(id, it.vaultRepository) }) { back() }
+            }
         }
         composable<ExclusionsDest> {
             val back = rememberBack(navController)
